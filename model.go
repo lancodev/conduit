@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -149,8 +150,33 @@ func tickCmd(interval time.Duration) tea.Cmd {
 func fetchPipelinesCmd(api *APIClient, workspace, repo string) tea.Cmd {
 	return func() tea.Msg {
 		pipelines, err := api.FetchPipelines(workspace, repo)
+		if err == nil {
+			attachCommitAuthors(api, workspace, repo, pipelines)
+		}
 		return pipelineListMsg{pipelines: pipelines, err: err}
 	}
+}
+
+// attachCommitAuthors looks up each pipeline's commit author in parallel.
+// Lookups are cached by hash, so after the first load a refresh costs no
+// extra requests unless a new commit appears. A failed lookup leaves that
+// author blank rather than failing the whole list.
+func attachCommitAuthors(api *APIClient, workspace, repo string, pipelines []Pipeline) {
+	var wg sync.WaitGroup
+	for i := range pipelines {
+		commit := &pipelines[i].Target.Commit
+		if commit.Hash == "" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if author, err := api.FetchCommitAuthor(workspace, repo, commit.Hash); err == nil {
+				commit.Author = author
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func fetchDetailCmd(api *APIClient, workspace, repo string, buildNum int) tea.Cmd {
@@ -159,6 +185,13 @@ func fetchDetailCmd(api *APIClient, workspace, repo string, buildNum int) tea.Cm
 		steps, sErr := api.FetchSteps(workspace, repo, buildNum)
 		if pErr != nil {
 			return pipelineDetailMsg{err: pErr}
+		}
+		// The author is a nice-to-have: if the lookup fails, show the
+		// pipeline anyway and leave the author blank.
+		if hash := pipeline.Target.Commit.Hash; hash != "" {
+			if author, err := api.FetchCommitAuthor(workspace, repo, hash); err == nil {
+				pipeline.Target.Commit.Author = author
+			}
 		}
 		if sErr != nil {
 			return pipelineDetailMsg{pipeline: pipeline, err: sErr}

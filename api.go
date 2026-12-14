@@ -36,6 +36,10 @@ type APIClient struct {
 	mu          sync.Mutex
 	accessToken string
 	tokenExpiry time.Time
+
+	// authors caches commit authors by hash. Commits are immutable, so the
+	// detail view's refresh tick never needs to fetch the same one twice.
+	authors map[string]CommitAuthor
 }
 
 // NewAPIClient creates a new Bitbucket API client.
@@ -224,9 +228,11 @@ type PipelineTarget struct {
 	Commit  PipelineCommit `json:"commit"`
 }
 
-// PipelineCommit holds a commit hash.
+// PipelineCommit holds a commit hash. The pipelines API never returns the
+// author, so Author is filled in separately by FetchCommitAuthor.
 type PipelineCommit struct {
-	Hash string `json:"hash"`
+	Hash   string        `json:"hash"`
+	Author *CommitAuthor `json:"-"`
 }
 
 // PipelineName is a generic name-holder used for trigger, creator, result.
@@ -337,6 +343,37 @@ func (c *APIClient) FetchPipeline(workspace, repo string, buildNum int) (*Pipeli
 	}
 
 	return &p, nil
+}
+
+// FetchCommitAuthor fetches the author of one commit, cached by hash.
+func (c *APIClient) FetchCommitAuthor(workspace, repo, hash string) (*CommitAuthor, error) {
+	c.mu.Lock()
+	cached, ok := c.authors[hash]
+	c.mu.Unlock()
+	if ok {
+		return &cached, nil
+	}
+
+	endpoint := fmt.Sprintf("%s/repositories/%s/%s/commit/%s?fields=author.raw,author.user.display_name,author.user.nickname",
+		bitbucketAPI, workspace, repo, url.PathEscape(hash))
+	data, err := c.doGet(endpoint)
+	if err != nil {
+		return nil, err
+	}
+
+	var commit Commit
+	if err := json.Unmarshal(data, &commit); err != nil {
+		return nil, fmt.Errorf("decoding commit: %w", err)
+	}
+
+	c.mu.Lock()
+	if c.authors == nil {
+		c.authors = map[string]CommitAuthor{}
+	}
+	c.authors[hash] = commit.Author
+	c.mu.Unlock()
+
+	return &commit.Author, nil
 }
 
 // FetchSteps fetches steps for a pipeline.

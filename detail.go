@@ -75,6 +75,7 @@ func (m model) renderPipelineMeta() string {
 		{"Status", statusText},
 		{"Branch", p.Target.RefName},
 		{"Commit", shortHash(p.Target.Commit.Hash)},
+		{"Author", commitAuthorName(p.Target.Commit.Author)},
 		{"Creator", creatorName(p)},
 		{"Trigger", p.Trigger.Name},
 		{"Created", formatTime(p.CreatedOn)},
@@ -119,6 +120,24 @@ func shortHash(hash string) string {
 		return hash[:7]
 	}
 	return hash
+}
+
+// commitAuthorName prefers the linked Bitbucket account, then falls back to
+// the name in the raw git author string ("Name <email>").
+func commitAuthorName(a *CommitAuthor) string {
+	if a == nil {
+		return "—"
+	}
+	if a.User != nil && a.User.DisplayName != "" {
+		return a.User.DisplayName
+	}
+	if name, _, found := strings.Cut(a.Raw, " <"); found && name != "" {
+		return name
+	}
+	if a.Raw != "" {
+		return a.Raw
+	}
+	return "—"
 }
 
 func creatorName(p *Pipeline) string {
