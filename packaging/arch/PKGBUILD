@@ -1,7 +1,7 @@
 # Maintainer: lancodev <https://github.com/lancodev>
 pkgname=conduit-tui
 _pkgname=conduit
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='TUI for monitoring Bitbucket Cloud pipelines'
 arch=('x86_64' 'aarch64')
@@ -13,7 +13,7 @@ makedepends=('go')
 conflicts=('conduit' 'conduit-tui-bin')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # After bumping pkgver, run `updpkgsums` to refresh this.
-sha256sums=('6e77165d5da3152dbc052d530089c161b1ce55b8cff03639364bd2cca7e1f6e1')
+sha256sums=('ba11ee9c90543df0b4b431de06c85fb65b9ecdcbd91de2719306ee9d38e25886')
 
 prepare() {
   cd "$_pkgname-$pkgver"
